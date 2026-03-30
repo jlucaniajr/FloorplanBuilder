@@ -1,0 +1,207 @@
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: "Helvetica Neue", Arial, sans-serif;
+  background: #f7f3eb;
+  color: #1a1a1a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+#app {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* === Toolbox === */
+#toolbox {
+  width: 260px;
+  min-width: 260px;
+  height: 100vh;
+  padding: 20px 16px;
+  background: #fffdf8;
+  border-right: 1px solid #e0d8c8;
+  overflow-y: auto;
+  box-shadow: 2px 0 10px rgba(120, 95, 65, 0.06);
+}
+
+#toolbox h2,
+#toolbox h3 {
+  margin-top: 0;
+  margin-bottom: 12px;
+  font-family: "Georgia", serif;
+  font-weight: normal;
+  letter-spacing: 1px;
+  color: #2a2118;
+}
+
+#toolbox h2 {
+  font-size: 1.4rem;
+}
+
+#toolbox h3 {
+  font-size: 0.95rem;
+  margin-top: 8px;
+}
+
+#toolbox hr {
+  border: none;
+  border-top: 1px solid #e0d8c8;
+  margin: 18px 0;
+}
+
+/* === Controls === */
+#toolbox button,
+#toolbox select {
+  display: block;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-family: inherit;
+  border-radius: 0;
+  transition: 0.2s ease;
+}
+
+/* Buttons */
+#toolbox button {
+  background: #fffaf2;
+  color: #7a5c3e;
+  border: 1px solid #c2b9b1;
+  cursor: pointer;
+  text-align: left;
+}
+
+#toolbox button:hover {
+  background: #a48f77;
+  color: #fff;
+}
+
+#toolbox button:active {
+  background: #473a2c;
+  color: #fff;
+}
+
+#toolbox button:focus {
+  outline: none;
+}
+
+#toolbox button.active-tool {
+  background: #c49a6c;
+  color: #fff;
+  font-weight: 600;
+  border-color: #c49a6c;
+}
+
+/* Select */
+#toolbox select {
+  background: #fffdf8;
+  color: #2a2118;
+  border: 1px solid #d8ccb8;
+  cursor: pointer;
+}
+
+#toolbox select:focus {
+  outline: none;
+  border-color: #c49a6c;
+}
+
+/* === Dropdown Groups === */
+.tool-group {
+  margin-bottom: 10px;
+}
+
+.dropdown-toggle {
+  position: relative;
+}
+
+.dropdown-content {
+  margin-top: -2px;
+  margin-bottom: 8px;
+  padding-left: 10px;
+  border-left: 1px solid #e0d8c8;
+}
+
+.nested {
+  width: calc(100% - 10px);
+  margin-left: 10px;
+}
+
+.nested-content {
+  margin-left: 20px;
+  padding-left: 10px;
+  border-left: 1px solid #e8dfd0;
+}
+
+.tool-button {
+  background: #fffdf8;
+}
+
+.tool-button:hover {
+  background: #c49a6c;
+  color: #fff;
+}
+
+.hidden {
+  display: none;
+}
+
+/* optional subtle visual distinction for nested items */
+.nested-content .tool-button {
+  font-size: 13px;
+  padding: 9px 12px;
+  color: #6f5337;
+  border-color: #d3b38e;
+  background: #fffaf4;
+}
+
+.nested-content .tool-button:hover,
+.nested-content .tool-button.active-tool {
+  background: #c49a6c;
+  color: #fff;
+  border-color: #c49a6c;
+}
+
+/* === Viewport === */
+#viewport {
+  flex: 1;
+  height: 100vh;
+  position: relative;
+  overflow: hidden;
+  background:
+    linear-gradient(rgba(196, 154, 108, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(196, 154, 108, 0.08) 1px, transparent 1px),
+    #f3ede2;
+  background-size: 40px 40px;
+}
+
+#viewport canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* === Scrollbar === */
+#toolbox::-webkit-scrollbar {
+  width: 10px;
+}
+
+#toolbox::-webkit-scrollbar-track {
+  background: #f3ede2;
+}
+
+#toolbox::-webkit-scrollbar-thumb {
+  background: #d5c3ab;
+  border-radius: 999px;
+}
+
+#toolbox::-webkit-scrollbar-thumb:hover {
+  background: #c49a6c;
+}

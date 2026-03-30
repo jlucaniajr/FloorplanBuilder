@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>House Builder</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="toolbox">
+        <h2>Tools</h2>
+
+        <button id="cursor-tool" class="active-tool">Cursor</button>
+        <button id="navigate-tool">Grab / View</button>
+        <div class="tool-group">
+          <button class="dropdown-toggle" id="constructionToggle">Construction ▾</button>
+
+          <div class="dropdown-content hidden" id="constructionMenu">
+            <button class="dropdown-toggle nested" id="wallToggle">Wall ▸</button>
+
+            <div class="dropdown-content nested-content hidden" id="wallMenu">
+              <button class="tool-button wall-type-btn" data-wall-type="wood">Wood</button>
+              <button class="tool-button wall-type-btn" data-wall-type="brick">Brick</button>
+              <button class="tool-button wall-type-btn" data-wall-type="drywall">Drywall</button>
+              <button class="tool-button wall-type-btn" data-wall-type="concrete">Concrete</button>
+            </div>
+          </div>
+        </div>
+
+        <hr />
+
+        <h3>Views</h3>
+        <button id="reset-view">Reset</button>
+        <button id="top-view">Top</button>
+        <button id="front-view">Front</button>
+        <button id="left-view">Left</button>
+        <button id="right-view">Right</button>
+        <button id="iso-view">Isometric</button>
+
+        <hr />
+
+        <h3>Grid Size</h3>
+        <select id="grid-size-select">
+          <option value="1">1 ft</option>
+          <option value="0.5">1/2 ft</option>
+          <option value="0.25">1/4 ft</option>
+          <option value="0.125">1/8 ft</option>
+        </select>
+      </aside>
+
+      <main id="viewport"></main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

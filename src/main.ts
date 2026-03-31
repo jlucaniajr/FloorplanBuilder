@@ -3,7 +3,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { state } from "./state";
 import { snapPoint } from "./utils";
-import { Wall, GridSize } from "./types";
+import { GridSize } from "./types";
+import { WallObject } from "./objects";
+import { objectManager } from "./objectManager";
 
 /* =========================================================
    DOM REFERENCES
@@ -31,6 +33,10 @@ const wallMenu = document.getElementById("wallMenu") as HTMLDivElement;
 
 const wallTypeButtons = document.querySelectorAll(".wall-type-btn");
 
+
+const DEFAULT_WALL_LENGTH = 10;
+const DEFAULT_WALL_HEIGHT = 10;
+const DEFAULT_WALL_THICKNESS = 1;
 /* =========================================================
    THREE.JS SCENE SETUP
    ========================================================= */
@@ -101,6 +107,7 @@ const ghostMaterial = new THREE.MeshStandardMaterial({
 
 const wallMeshes = new Map<string, THREE.Mesh>();
 
+let lastMouseEvent: MouseEvent | null = null;
 let isPlacingWall = false;
 let ghostWall: THREE.Mesh | null = null;
 let gridHelper: THREE.GridHelper | null = null;
@@ -114,13 +121,23 @@ let isResizingWall = false;
 let resizeWallId: string | null = null;
 let activeResizeSide: "left" | "right" | "front" | "back" | null = null;
 let resizeStartPoint: { x: number; y: number } | null = null;
-let resizeStartWall: Wall | null = null;
+let resizeStartWall: {
+  x: number;
+  y: number;
+  z: number;
+  length: number;
+  thickness: number;
+  height: number;
+} | null = null;
+
+let isDraggingWall = false;
+let dragWallId: string | null = null;
+let dragOffsetX = 0;
+let dragOffsetZ = 0;
 
 let selectedWallType = "wood";
-let currentTool: "cursor" | "grab" | "wall" | "door" | "window" = "cursor";
-
 let isCommandViewActive = false;
-let toolBeforeCommandView: "select" | "wall" | null = null;
+let currentWallRotationY = 0;
 
 /* =========================================================
    CAMERA ANIMATION STATE
@@ -141,7 +158,7 @@ let cameraAnimation: {
   startPos: new THREE.Vector3(),
   endPos: new THREE.Vector3(),
   startTarget: new THREE.Vector3(),
-  endTarget: new THREE.Vector3(),
+  endTarget: new THREE.Vector3()
 };
 
 /* =========================================================
@@ -352,17 +369,52 @@ function endTemporaryCommandView() {
    WALL MESH CREATION / RENDERING
    ========================================================= */
 
-function createWallMesh(wall: Wall, material: THREE.Material) {
-  const geometry = new THREE.BoxGeometry(wall.length, wall.height, wall.thickness);
-  const mesh = new THREE.Mesh(geometry, material);
+function snapWallRotationY(rotationY: number): number {
+  const quarterTurns = Math.round(rotationY / (Math.PI / 2));
+  return quarterTurns * (Math.PI / 2);
+}
+  
+function getWallCenterPosition(wall: WallObject): THREE.Vector3 {
+  const snappedRotationY = snapWallRotationY(wall.getRotationY());
 
-  mesh.position.set(
-    wall.x + wall.length / 2,
-    wall.height / 2,
-    wall.y + wall.thickness / 2
+  const normalizedRotation =
+    ((snappedRotationY % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+
+  const quarterTurns = Math.round(normalizedRotation / (Math.PI / 2)) % 4;
+
+  let centerX = wall.getX();
+  let centerZ = wall.getZ();
+
+  if (quarterTurns === 0 || quarterTurns === 2) {
+    centerX += wall.getLength() / 2;
+    centerZ += wall.getThickness() / 2;
+  } else {
+    centerX += wall.getThickness() / 2;
+    centerZ += wall.getLength() / 2;
+  }
+
+  return new THREE.Vector3(
+    centerX,
+    wall.getY() + wall.getHeight() / 2,
+    centerZ
+  );
+}
+
+function createWallMesh(wall: WallObject, material: THREE.Material) {
+  const geometry = new THREE.BoxGeometry(
+    wall.getLength(),
+    wall.getHeight(),
+    wall.getThickness()
   );
 
-  mesh.rotation.y = THREE.MathUtils.degToRad(wall.rotation);
+  const mesh = new THREE.Mesh(geometry, material);
+
+  const center = getWallCenterPosition(wall);
+  mesh.position.copy(center);
+
+  mesh.rotation.x = wall.getRotationX();
+  mesh.rotation.y = snapWallRotationY(wall.getRotationY());
+  mesh.rotation.z = wall.getRotationZ();
 
   return mesh;
 }
@@ -381,13 +433,13 @@ function rebuildWalls() {
 
   wallMeshes.clear();
 
-  for (const wall of state.walls) {
+  for (const wall of objectManager.getWalls()) {
     const material = new THREE.MeshStandardMaterial({
-      color: getWallColor(wall.material)
+      color: getWallColor(wall.getMaterial())
     });
 
     const mesh = createWallMesh(wall, material);
-    wallMeshes.set(wall.id, mesh);
+    wallMeshes.set(wall.getId(), mesh);
     scene.add(mesh);
   }
 }
@@ -414,21 +466,26 @@ function removeGhostWall() {
 function startWallPlacement() {
   state.currentTool = "wall";
   isPlacingWall = true;
+  currentWallRotationY = snapWallRotationY(currentWallRotationY);
   setControlsForMode("wall");
   setActiveToolButton("wall");
   removeGhostWall();
   clearWallSelection();
 
-  const previewWall: Wall = {
+  const previewWall = new WallObject({
     id: "ghost-wall",
+    type: "wall",
     x: 0,
     y: 0,
-    length: 10,
-    thickness: 0.5,
-    height: 8,
-    rotation: 0,
+    z: 0,
+    rotationX: 0,
+    rotationY: currentWallRotationY,
+    rotationZ: 0,
+    length: DEFAULT_WALL_LENGTH,
+    thickness: DEFAULT_WALL_THICKNESS,
+    height: DEFAULT_WALL_HEIGHT,
     material: selectedWallType
-  };
+  });
 
   ghostWall = createWallMesh(previewWall, ghostMaterial);
   ghostWall.visible = false;
@@ -442,7 +499,32 @@ function updateGhostWall(event: MouseEvent) {
   if (!point) return;
 
   ghostWall.visible = true;
-  ghostWall.position.set(point.x + 5, 4, point.y);
+
+  const previewWall = new WallObject({
+    id: "ghost-wall",
+    type: "wall",
+    x: point.x,
+    y: 0,
+    z: point.y,
+    rotationX: 0,
+    rotationY: currentWallRotationY,
+    rotationZ: 0,
+    length: DEFAULT_WALL_LENGTH,
+    thickness: DEFAULT_WALL_THICKNESS,
+    height: DEFAULT_WALL_HEIGHT,
+    material: selectedWallType
+  });
+
+  ghostWall.position.copy(getWallCenterPosition(previewWall));
+
+  ghostWall.rotation.x = previewWall.getRotationX();
+  ghostWall.rotation.y = previewWall.getRotationY();
+  ghostWall.rotation.z = previewWall.getRotationZ();
+
+  const blocked = wallWouldOverlap(previewWall);
+  (ghostWall.material as THREE.MeshStandardMaterial).color.set(
+    blocked ? 0xff0000 : 0x60a5fa
+  );
 }
 
 function placeWall(event: MouseEvent) {
@@ -451,19 +533,58 @@ function placeWall(event: MouseEvent) {
   const point = getGroundPoint(event);
   if (!point) return;
 
-  const newWall: Wall = {
+  const newWall = new WallObject({
     id: crypto.randomUUID(),
+    type: "wall",
     x: point.x,
-    y: point.y,
-    length: 10,
-    thickness: 0.5,
-    height: 8,
-    rotation: 0,
+    y: 0,
+    z: point.y,
+    rotationX: 0,
+    rotationY: snapWallRotationY(currentWallRotationY),
+    rotationZ: 0,
+    length: DEFAULT_WALL_LENGTH,
+    thickness: DEFAULT_WALL_THICKNESS,
+    height: DEFAULT_WALL_HEIGHT,
     material: selectedWallType
-  };
+  });
 
-  state.walls.push(newWall);
+  if (wallWouldOverlap(newWall)) {
+    return;
+  }
+
+  objectManager.addObject(newWall);
   rebuildWalls();
+}
+
+function boxesOverlap(
+  a: { minX: number; maxX: number; minZ: number; maxZ: number },
+  b: { minX: number; maxX: number; minZ: number; maxZ: number }
+): boolean {
+  return !(
+    a.maxX <= b.minX ||
+    a.minX >= b.maxX ||
+    a.maxZ <= b.minZ ||
+    a.minZ >= b.maxZ
+  );
+}
+
+function wallWouldOverlapAny(
+  testWall: WallObject,
+  ignoreWallId: string | null = null
+): boolean {
+  const testBox = getWallFootprint(testWall);
+
+  for (const existingWall of objectManager.getWalls()) {
+    if (existingWall.getId() === ignoreWallId) continue;
+
+    const existingBox = getWallFootprint(existingWall);
+
+    if (boxesOverlap(testBox, existingBox)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /* =========================================================
@@ -572,9 +693,97 @@ function selectWall(wallId: string) {
   createResizeHandles(mesh);
 }
 
+function rotateSelectedWall() {
+  if (!selectedWallId) return;
+
+  const wall = objectManager.getWallById(selectedWallId);
+  if (!wall) return;
+
+  const oldRotationY = snapWallRotationY(wall.getRotationY());
+  const nextRotationY = snapWallRotationY(oldRotationY + Math.PI / 2);
+
+  wall.setRotationY(nextRotationY);
+
+  if (wallWouldOverlapAny(wall, wall.getId())) {
+    wall.setRotationY(oldRotationY);
+    return;
+  }
+
+  rebuildWalls();
+  selectWall(wall.getId());
+}
+
+function rotatePlacementWall() {
+  if (!isPlacingWall) return;
+
+  currentWallRotationY = snapWallRotationY(currentWallRotationY + Math.PI / 2);
+
+  if (lastMouseEvent) {
+    updateGhostWall(lastMouseEvent);
+  }
+}
+
 /* =========================================================
    WALL RESIZING
    ========================================================= */
+
+function getWallQuarterTurns(wall: WallObject): number {
+  const normalizedRotation =
+    ((wall.getRotationY() % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+
+  return Math.round(normalizedRotation / (Math.PI / 2)) % 4;
+}
+
+function getWallFootprint(wall: WallObject) {
+  const quarterTurns = getWallQuarterTurns(wall);
+
+  const width =
+    quarterTurns === 0 || quarterTurns === 2
+      ? wall.getLength()
+      : wall.getThickness();
+
+  const depth =
+    quarterTurns === 0 || quarterTurns === 2
+      ? wall.getThickness()
+      : wall.getLength();
+
+  return {
+    minX: wall.getX(),
+    maxX: wall.getX() + width,
+    minZ: wall.getZ(),
+    maxZ: wall.getZ() + depth
+  };
+}
+
+function mapResizeSideForRotation(
+  wall: WallObject,
+  side: "left" | "right" | "front" | "back"
+): "left" | "right" | "front" | "back" {
+  const quarterTurns = getWallQuarterTurns(wall);
+
+  if (quarterTurns === 0) {
+    return side;
+  }
+
+  if (quarterTurns === 1) {
+    if (side === "left") return "back";
+    if (side === "right") return "front";
+    if (side === "front") return "left";
+    return "right";
+  }
+
+  if (quarterTurns === 2) {
+    if (side === "left") return "right";
+    if (side === "right") return "left";
+    if (side === "front") return "back";
+    return "front";
+  }
+
+  if (side === "left") return "front";
+  if (side === "right") return "back";
+  if (side === "front") return "right";
+  return "left";
+}
 
 function startWallResize(event: MouseEvent) {
   if (!selectedWallId) return;
@@ -582,17 +791,84 @@ function startWallResize(event: MouseEvent) {
   const handleHit = getResizeHandleUnderMouse(event);
   if (!handleHit) return;
 
-  const wall = state.walls.find((item) => item.id === selectedWallId);
+  const wall = objectManager.getWallById(selectedWallId);
   if (!wall) return;
 
   const point = getGroundPoint(event);
   if (!point) return;
 
   isResizingWall = true;
-  resizeWallId = wall.id;
+  resizeWallId = wall.getId();
   activeResizeSide = handleHit.object.userData.resizeSide;
   resizeStartPoint = point;
-  resizeStartWall = { ...wall };
+
+  resizeStartWall = {
+    x: wall.getX(),
+    y: wall.getY(),
+    z: wall.getZ(),
+    length: wall.getLength(),
+    thickness: wall.getThickness(),
+    height: wall.getHeight()
+  };
+}
+
+function resizeWallFromWorldSide(
+  wall: WallObject,
+  side: "left" | "right" | "front" | "back",
+  point: { x: number; y: number },
+  minSize: number
+) {
+  const normalizedRotation =
+    ((wall.getRotationY() % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+
+  const quarterTurns = Math.round(normalizedRotation / (Math.PI / 2)) % 4;
+
+  const x1 = wall.getX();
+  const z1 = wall.getZ();
+
+  const x2 =
+    quarterTurns === 0 || quarterTurns === 2
+      ? wall.getX() + wall.getLength()
+      : wall.getX() + wall.getThickness();
+
+  const z2 =
+    quarterTurns === 0 || quarterTurns === 2
+      ? wall.getZ() + wall.getThickness()
+      : wall.getZ() + wall.getLength();
+
+  let newX1 = x1;
+  let newX2 = x2;
+  let newZ1 = z1;
+  let newZ2 = z2;
+
+  if (side === "left") {
+    newX1 = Math.min(point.x, x2 - minSize);
+  }
+
+  if (side === "right") {
+    newX2 = Math.max(point.x, x1 + minSize);
+  }
+
+  if (side === "back") {
+    newZ1 = Math.min(point.y, z2 - minSize);
+  }
+
+  if (side === "front") {
+    newZ2 = Math.max(point.y, z1 + minSize);
+  }
+
+  const newWorldWidth = newX2 - newX1;
+  const newWorldDepth = newZ2 - newZ1;
+
+  wall.setPosition(newX1, wall.getY(), newZ1);
+
+  if (quarterTurns === 0 || quarterTurns === 2) {
+    wall.setLength(newWorldWidth);
+    wall.setThickness(newWorldDepth);
+  } else {
+    wall.setLength(newWorldDepth);
+    wall.setThickness(newWorldWidth);
+  }
 }
 
 function updateWallResize(event: MouseEvent) {
@@ -606,7 +882,7 @@ function updateWallResize(event: MouseEvent) {
     return;
   }
 
-  const wall = state.walls.find((item) => item.id === resizeWallId);
+  const wall = objectManager.getWallById(resizeWallId);
   if (!wall) return;
 
   const point = getGroundPoint(event);
@@ -614,32 +890,27 @@ function updateWallResize(event: MouseEvent) {
 
   const minSize = state.gridSize;
 
-  if (activeResizeSide === "right") {
-    const newLength = Math.max(minSize, point.x - resizeStartWall.x);
-    wall.length = newLength;
-  }
+  const oldState = {
+    x: wall.getX(),
+    y: wall.getY(),
+    z: wall.getZ(),
+    length: wall.getLength(),
+    thickness: wall.getThickness()
+  };
 
-  if (activeResizeSide === "left") {
-    const rightEdge = resizeStartWall.x + resizeStartWall.length;
-    const newX = Math.min(point.x, rightEdge - minSize);
-    wall.x = newX;
-    wall.length = rightEdge - newX;
-  }
+  resizeWallFromWorldSide(wall, activeResizeSide, point, minSize);
 
-  if (activeResizeSide === "front") {
-    const newThickness = Math.max(minSize, point.y - resizeStartWall.y);
-    wall.thickness = newThickness;
-  }
-
-  if (activeResizeSide === "back") {
-    const frontEdge = resizeStartWall.y + resizeStartWall.thickness;
-    const newY = Math.min(point.y, frontEdge - minSize);
-    wall.y = newY;
-    wall.thickness = frontEdge - newY;
+  if (wallWouldOverlapAny(wall, wall.getId())) {
+    wall.setPosition(oldState.x, oldState.y, oldState.z);
+    wall.setLength(oldState.length);
+    wall.setThickness(oldState.thickness);
+    rebuildWalls();
+    selectWall(wall.getId());
+    return;
   }
 
   rebuildWalls();
-  selectWall(wall.id);
+  selectWall(wall.getId());
 }
 
 function stopWallResize() {
@@ -648,6 +919,81 @@ function stopWallResize() {
   activeResizeSide = null;
   resizeStartPoint = null;
   resizeStartWall = null;
+}
+
+function wallWouldOverlap(newWall: WallObject): boolean {
+  const newBox = getWallFootprint(newWall);
+
+  for (const existingWall of objectManager.getWalls()) {
+    const existingBox = getWallFootprint(existingWall);
+
+    if (boxesOverlap(newBox, existingBox)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function startWallDrag(event: MouseEvent) {
+  if (!selectedWallId) return;
+
+  const clickedMesh = getWallMeshUnderMouse(event);
+  if (!clickedMesh) return;
+
+  const selectedMesh = wallMeshes.get(selectedWallId);
+  if (!selectedMesh || clickedMesh !== selectedMesh) return;
+
+  const wall = objectManager.getWallById(selectedWallId);
+  if (!wall) return;
+
+  const point = getGroundPoint(event);
+  if (!point) return;
+
+  isDraggingWall = true;
+  dragWallId = wall.getId();
+
+  dragOffsetX = point.x - wall.getX();
+  dragOffsetZ = point.y - wall.getZ();
+}
+
+function updateWallDrag(event: MouseEvent) {
+  if (!isDraggingWall || !dragWallId) return;
+
+  const wall = objectManager.getWallById(dragWallId);
+  if (!wall) return;
+
+  const point = getGroundPoint(event);
+  if (!point) return;
+
+  const snapped = snapPoint(
+    point.x - dragOffsetX,
+    point.y - dragOffsetZ,
+    state.gridSize
+  );
+
+  const newX = snapped.x;
+  const newZ = snapped.y;
+
+  const oldX = wall.getX();
+  const oldZ = wall.getZ();
+
+  wall.setX(newX);
+  wall.setZ(newZ);
+
+  if (wallWouldOverlapAny(wall, wall.getId())) {
+    wall.setX(oldX);
+    wall.setZ(oldZ);
+    return;
+  }
+
+  rebuildWalls();
+  selectWall(wall.getId());
+}
+
+function stopWallDrag() {
+  isDraggingWall = false;
+  dragWallId = null;
 }
 
 /* =========================================================
@@ -776,12 +1122,18 @@ wallTypeButtons.forEach((button) => {
    ========================================================= */
 
 renderer.domElement.addEventListener("mousemove", (event) => {
+  lastMouseEvent = event;
+
   if (isPlacingWall) {
     updateGhostWall(event);
   }
 
   if (isResizingWall) {
     updateWallResize(event);
+  }
+
+  if (isDraggingWall) {
+    updateWallDrag(event);
   }
 });
 
@@ -806,6 +1158,15 @@ renderer.domElement.addEventListener("mousedown", (event) => {
     const clickedMesh = getWallMeshUnderMouse(event);
 
     if (clickedMesh) {
+      if (selectedWallId) {
+        const selectedMesh = wallMeshes.get(selectedWallId);
+
+        if (selectedMesh && clickedMesh === selectedMesh) {
+          startWallDrag(event);
+          return;
+        }
+      }
+
       for (const [wallId, mesh] of wallMeshes.entries()) {
         if (mesh === clickedMesh) {
           selectWall(wallId);
@@ -827,7 +1188,7 @@ renderer.domElement.addEventListener("mouseup", () => {
   } else if (state.currentTool === "select") {
     renderer.domElement.style.cursor = "default";
   }
-
+  stopWallDrag();
   stopWallResize();
 });
 
@@ -840,7 +1201,7 @@ renderer.domElement.addEventListener("mouseleave", () => {
   } else if (state.currentTool === "select") {
     renderer.domElement.style.cursor = "default";
   }
-
+  stopWallDrag();
   stopWallResize();
 });
 
@@ -865,6 +1226,15 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "Meta") {
     beginTemporaryCommandView();
   }
+
+    if (event.key.toLowerCase() === "r" && !event.repeat) {
+  if (state.currentTool === "wall") {
+    rotatePlacementWall();
+  } else if (state.currentTool === "select") {
+    rotateSelectedWall();
+  }
+  return;
+}
 });
 
 window.addEventListener("keyup", (event) => {

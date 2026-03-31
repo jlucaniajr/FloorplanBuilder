@@ -2,6 +2,11 @@ export type ViewMode = "2D" | "3D";
 export type Tool = "select" | "wall";
 export type GridSize = 1 | 0.5 | 0.25 | 0.125;
 
+export interface GridOption {
+  label: string;
+  valueFeet: GridSize;
+  px: number;
+}
 export interface Point {
   x: number;
   y: number;
